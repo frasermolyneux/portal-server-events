@@ -32,9 +32,11 @@ public sealed class RulesTriggerServiceTests
     public async Task IpEnrichmentResumesOnlyAnExistingPendingWelcome(bool pending)
     {
         var calls = 0;
+        Guid? resumedExecution = null;
         var welcome = new Feature(WelcomeFeatureRulesProvider.Id, _ =>
         {
             calls++;
+            resumedExecution = _.WelcomeExecutionToResume;
             return Guid.NewGuid();
         }, ["player.connected"]);
         var fixture = new Fixture(welcome);
@@ -59,6 +61,69 @@ public sealed class RulesTriggerServiceTests
         await fixture.Service.EvaluateAsync(trigger, default);
 
         Assert.Equal(pending ? 1 : 0, calls);
+        Assert.Equal(pending ? fixture.Execution.ExecutionId : null, resumedExecution);
+    }
+
+    [Fact]
+    public async Task IpEnrichmentCannotResumeWelcomeForDifferentConnectionIdentity()
+    {
+        var welcome = new Feature(WelcomeFeatureRulesProvider.Id, _ => Guid.NewGuid(), ["player.connected"]);
+        var fixture = new Fixture(welcome);
+        fixture.Api.Setup(item => item.GetConnectionExecutions(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Ok(new[]
+            {
+                fixture.Execution with
+                {
+                    FeatureId = WelcomeFeatureRulesProvider.Id,
+                    State = RuleFeatureExecutionState.Waiting
+                }
+            }));
+        var trigger = fixture.Execution.Trigger with
+        {
+            TriggerId = "player.ip-resolved",
+            PlayerGuid = "different-player",
+            ObservationId = Guid.NewGuid(),
+            TriggerOccurrenceId = Guid.NewGuid()
+        };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.EvaluateAsync(trigger, default));
+    }
+
+    [Fact]
+    public async Task PollResumesWelcomeUsingItsExistingExecutionAfterIpEnrichment()
+    {
+        RuleInvocation? resumed = null;
+        var welcome = new Feature(WelcomeFeatureRulesProvider.Id, invocation =>
+        {
+            resumed = invocation;
+            return invocation.WelcomeExecutionToResume;
+        }, ["player.connected"]);
+        var fixture = new Fixture(welcome);
+        var enriched = fixture.Execution.Trigger with
+        {
+            TriggerId = "player.ip-resolved",
+            ObservationId = Guid.NewGuid(),
+            TriggerOccurrenceId = Guid.NewGuid(),
+            PlayerIpAddress = "8.8.8.8"
+        };
+        fixture.Execution = fixture.Execution with
+        {
+            FeatureId = WelcomeFeatureRulesProvider.Id,
+            DecisionSnapshotJson = JsonSerializer.Serialize(new RuleExecutionProgress
+            {
+                ContextTrigger = enriched,
+                ContextObservedAtUtc = enriched.OccurredAtUtc
+            }, RulesSerialization.Options)
+        };
+
+        await fixture.Service.PollAsync(fixture.PollRequest(), default);
+
+        Assert.NotNull(resumed);
+        Assert.Equal(fixture.Execution.ExecutionId, resumed.WelcomeExecutionToResume);
+        Assert.Equal(enriched.ObservationId, resumed.Trigger.ObservationId);
+        Assert.Equal(enriched.TriggerOccurrenceId, resumed.Trigger.TriggerOccurrenceId);
+        Assert.Equal(enriched.PlayerIpAddress, resumed.Trigger.PlayerIpAddress);
     }
 
     [Theory]

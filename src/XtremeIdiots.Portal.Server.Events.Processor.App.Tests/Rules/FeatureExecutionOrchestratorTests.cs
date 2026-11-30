@@ -7,6 +7,8 @@ using Moq;
 
 using MX.Api.Abstractions;
 using MX.Api.Client;
+using MX.GeoLocation.Api.Client.V1;
+using MX.Observability.ApplicationInsights.Auditing;
 
 using XtremeIdiots.Portal.Repository.Abstractions.Constants.V1;
 using XtremeIdiots.Portal.Repository.Abstractions.Interfaces.V1;
@@ -516,6 +518,129 @@ public sealed class FeatureExecutionOrchestratorTests
         Assert.Null(progress.WaitingReason);
         Assert.Null(storage.Execution.Coordination!.WaitingReason);
         Assert.Empty(storage.Execution.Diagnostics);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IpEnrichmentLoadsPendingWelcomeInsteadOfStartingAnIpTriggeredExecution(bool plugin)
+    {
+        var storage = new Storage();
+        var original = Invocation();
+        var trigger = original.Trigger with
+        {
+            ObservationId = Guid.NewGuid(),
+            TriggerOccurrenceId = Guid.NewGuid(),
+            OccurredAtUtc = DateTimeOffset.UtcNow.AddSeconds(-2),
+            ConnectionGeneration = plugin ? 1UL : null,
+            Runtime = new()
+            {
+                Id = plugin ? "cod4x-plugin" : "server-agent",
+                Version = "1.0",
+                ProtocolVersion = 1,
+                IdentityModel = plugin ? RuleRuntimeIdentityModel.PluginRuntimeGeneration : RuleRuntimeIdentityModel.AgentObservedConnection,
+                InstanceId = Guid.NewGuid(),
+                StartedAtUtc = DateTimeOffset.UtcNow.AddHours(-1)
+            }
+        };
+        var first = original with { Trigger = trigger };
+        var clock = new Clock(trigger.OccurredAtUtc.AddSeconds(1));
+        var messages = new Messages();
+        var engine = Create(storage, new Executor(), clock: clock, messages: messages);
+        var snapshot = Snapshot(WelcomeRule("delayed", 0)) with
+        {
+            FeatureId = WelcomeFeatureRulesProvider.Id,
+            Timing = new() { ConnectionDelaySeconds = 10, FreshnessSeconds = 120 }
+        };
+
+        var executionId = await engine.ProcessAsync(first, snapshot, default);
+        var enriched = trigger with
+        {
+            TriggerId = "player.ip-resolved",
+            ObservationId = Guid.NewGuid(),
+            TriggerOccurrenceId = Guid.NewGuid(),
+            OccurredAtUtc = trigger.OccurredAtUtc.AddSeconds(1),
+            PlayerIpAddress = "8.8.8.8"
+        };
+        storage.Api.Setup(item => item.GetConnectionExecutions(
+                trigger.GameServerId, trigger.ConnectionId, It.IsAny<CancellationToken>()))
+            .Returns(() => Task.FromResult(new ApiResult<RuleFeatureExecutionDto[]>(HttpStatusCode.OK,
+                new ApiResponse<RuleFeatureExecutionDto[]>([storage.Execution!]))));
+        storage.Api.Setup(item => item.CreateFactSnapshot(
+                trigger.GameServerId, It.IsAny<RuleFactSnapshotRequestDto>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid serverId, RuleFactSnapshotRequestDto request, CancellationToken _) =>
+                Task.FromResult(new ApiResult<RuleFactSnapshotDto>(HttpStatusCode.OK,
+                    new ApiResponse<RuleFactSnapshotDto>(new RuleFactSnapshotDto
+                    {
+                        SnapshotId = Guid.NewGuid(),
+                        GameServerId = serverId,
+                        ConnectionId = request.ConnectionId,
+                        GameType = request.GameType,
+                        PlayerGuid = request.PlayerGuid,
+                        PlayerIpAddress = request.PlayerIpAddress
+                    }))));
+        var provider = new Mock<IFeatureRulesProvider>();
+        provider.SetupGet(item => item.FeatureId).Returns(WelcomeFeatureRulesProvider.Id);
+        provider.Setup(item => item.GetAsync(It.IsAny<RuleTriggerEnvelope>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(snapshot);
+        var host = new RegisteredFeatureHost(
+            [new RegisteredRuleFeature(provider.Object, engine)], NullLogger<RegisteredFeatureHost>.Instance);
+        var service = new RulesTriggerService(storage.Repository.Object, Mock.Of<IGeoLocationApiClient>(), host,
+            NullLogger<RulesTriggerService>.Instance, Mock.Of<IAuditLogger>());
+
+        if (plugin)
+        {
+            var response = await service.EvaluateAsync(enriched, default);
+            Assert.False(response.RetryTrigger);
+            Assert.Contains(executionId, response.ExecutionIds);
+        }
+        else
+        {
+            await service.ProcessAsync(new(enriched, first.Facts), null, default);
+        }
+
+        storage.Api.Verify(item => item.StartExecution(It.IsAny<Guid>(),
+            It.IsAny<StartRuleFeatureExecutionDto>(), It.IsAny<CancellationToken>()), Times.Once);
+        storage.Api.Verify(item => item.GetExecution(trigger.GameServerId, executionId,
+            It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Equal("player.connected", storage.Execution!.Trigger.TriggerId);
+        Assert.Equal(enriched.ObservationId, Progress(storage).ContextTrigger!.ObservationId);
+        Assert.Equal(enriched.TriggerOccurrenceId, Progress(storage).ContextTrigger!.TriggerOccurrenceId);
+        Assert.Equal(enriched.PlayerIpAddress, Progress(storage).ContextTrigger!.PlayerIpAddress);
+        Assert.Equal(RuleFeatureExecutionState.Waiting, storage.Execution.State);
+
+        clock.Now = trigger.OccurredAtUtc.AddSeconds(10);
+        if (plugin)
+        {
+            await service.EvaluateAsync(enriched, default);
+            await service.EvaluateAsync(enriched, default);
+        }
+        else
+        {
+            await service.ProcessAsync(new(enriched, first.Facts), null, default);
+            await service.ProcessAsync(new(enriched, first.Facts), null, default);
+        }
+
+        Assert.Equal(["delayed"], messages.Deliveries);
+        Assert.Equal(RuleFeatureExecutionState.Stopped, storage.Execution.State);
+        storage.Api.Verify(item => item.StartExecution(It.IsAny<Guid>(),
+            It.IsAny<StartRuleFeatureExecutionDto>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task PendingWelcomeLoadFailureDoesNotCreateAnotherExecution()
+    {
+        var storage = new Storage();
+        var invocation = Invocation() with { WelcomeExecutionToResume = Guid.NewGuid() };
+        storage.Api.Setup(item => item.GetExecution(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ApiResult<RuleFeatureExecutionDto>(HttpStatusCode.NotFound));
+        var snapshot = Snapshot(WelcomeRule("delayed", 0)) with { FeatureId = WelcomeFeatureRulesProvider.Id };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Create(storage, new Executor()).ProcessAsync(invocation, snapshot, default));
+
+        storage.Api.Verify(item => item.StartExecution(It.IsAny<Guid>(),
+            It.IsAny<StartRuleFeatureExecutionDto>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

@@ -82,11 +82,18 @@ internal sealed class RulesTriggerService(
         var existing = FeatureExecutionOrchestrator.Require(await repository.RuleExecutions.V1.GetConnectionExecutions(
             invocation.Trigger.GameServerId, invocation.Trigger.ConnectionId, ct).ConfigureAwait(false),
             "find pending welcome for connection enrichment");
-        if (!existing.Any(item => item.FeatureId == WelcomeFeatureRulesProvider.Id &&
-            item.State is not (RuleFeatureExecutionState.Completed or RuleFeatureExecutionState.Stopped)))
+        var welcome = existing.Where(item => item.FeatureId == WelcomeFeatureRulesProvider.Id &&
+            item.State is not (RuleFeatureExecutionState.Completed or RuleFeatureExecutionState.Stopped)).ToArray();
+        if (welcome.Length == 0)
         {
             return results;
         }
+        if (welcome.Length != 1)
+        {
+            throw new InvalidOperationException("Multiple pending welcome executions exist for the connection.");
+        }
+        ValidateWelcomeResume(welcome[0], invocation.Trigger);
+        invocation.WelcomeExecutionToResume = welcome[0].ExecutionId;
         var resumed = await host.ProcessAsync(invocation, ct, WelcomeFeatureRulesProvider.Id).ConfigureAwait(false);
         return results.Concat(resumed).ToArray();
     }
@@ -354,6 +361,21 @@ internal sealed class RulesTriggerService(
         runtime.ProtocolVersion == producer.ProtocolVersion && runtime.IdentityModel == producer.IdentityModel &&
         runtime.InstanceId == producer.InstanceId && runtime.StartedAtUtc == producer.StartedAtUtc;
 
+    internal static void ValidateWelcomeResume(RuleFeatureExecutionDto execution, RuleTriggerEnvelope context)
+    {
+        var original = execution.Trigger;
+        if (execution.ExecutionId == Guid.Empty || execution.FeatureId != WelcomeFeatureRulesProvider.Id ||
+            execution.GameServerId != context.GameServerId || execution.ConnectionId != context.ConnectionId ||
+            original.TriggerId != "player.connected" || !IsValid(context) ||
+            context.GameServerId != original.GameServerId || context.ConnectionId != original.ConnectionId ||
+            context.ConnectionGeneration != original.ConnectionGeneration || context.GameType != original.GameType ||
+            context.SlotId != original.SlotId || context.PlayerGuid != original.PlayerGuid ||
+            context.OccurredAtUtc < original.OccurredAtUtc || !SameRuntimeIdentity(context.Runtime, original.Runtime))
+        {
+            throw new InvalidOperationException("Welcome execution does not match the connection context.");
+        }
+    }
+
     private static RuleEvaluationResponse PendingResponse(RuleFeatureExecutionDto execution) => new()
     {
         ExecutionIds = execution.State is not (RuleFeatureExecutionState.Completed or RuleFeatureExecutionState.Stopped)
@@ -382,6 +404,11 @@ internal sealed class RulesTriggerService(
         var prepared = await PrepareCoreAsync(ResumeTrigger(execution), ct).ConfigureAwait(false);
         var invocation = await CreateInvocationAsync(prepared, ct).ConfigureAwait(false);
         invocation.ExecutionIds[execution.FeatureId] = execution.ExecutionId;
+        if (execution.FeatureId == WelcomeFeatureRulesProvider.Id)
+        {
+            ValidateWelcomeResume(execution, invocation.Trigger);
+            invocation.WelcomeExecutionToResume = execution.ExecutionId;
+        }
         var results = await host.ProcessAsync(invocation, ct, execution.FeatureId).ConfigureAwait(false);
         if (propagateFailure && results.Any(item => item.Failure is not null))
         {
