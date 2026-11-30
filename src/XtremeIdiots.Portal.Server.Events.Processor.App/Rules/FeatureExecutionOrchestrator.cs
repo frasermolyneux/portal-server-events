@@ -84,23 +84,37 @@ internal sealed class FeatureExecutionOrchestrator(
     public async Task<Guid> ProcessAsync(RuleInvocation invocation, FeatureRulesSnapshot configured, CancellationToken ct)
     {
         var trigger = invocation.Trigger;
-        var start = await repository.RuleExecutions.V1.StartExecution(trigger.GameServerId, new StartRuleFeatureExecutionDto
+        RuleFeatureExecutionDto execution;
+        if (configured.FeatureId == WelcomeFeatureRulesProvider.Id && invocation.WelcomeExecutionToResume is { } executionId)
         {
-            Trigger = trigger,
-            FeatureId = configured.FeatureId,
-            SiegeSessionId = configured.SiegeSessionId,
-            RuleSetRevision = configured.Revision,
-            FrozenRulesJson = configured.RulesJson,
-            FactSnapshotId = invocation.Facts.SnapshotId,
-            Coordination = configured.Timing is { } timing ? new()
+            execution = Require(await repository.RuleExecutions.V1.GetExecution(
+                trigger.GameServerId, executionId, ct).ConfigureAwait(false), "load pending welcome execution");
+            if (execution.ExecutionId != executionId)
             {
-                DueAtUtc = trigger.OccurredAtUtc.AddSeconds(timing.ConnectionDelaySeconds),
-                ExpiresAtUtc = trigger.OccurredAtUtc.AddSeconds(timing.FreshnessSeconds),
-                PredecessorExecutionIds = invocation.ProtectionResults
-                    .Where(item => item.ExecutionId.HasValue).Select(item => item.ExecutionId!.Value).ToArray()
-            } : null
-        }, ct).ConfigureAwait(false);
-        var execution = Require(start, "start rules execution");
+                throw new InvalidOperationException("Loaded welcome execution does not match the requested execution.");
+            }
+            RulesTriggerService.ValidateWelcomeResume(execution, trigger);
+        }
+        else
+        {
+            var start = await repository.RuleExecutions.V1.StartExecution(trigger.GameServerId, new StartRuleFeatureExecutionDto
+            {
+                Trigger = trigger,
+                FeatureId = configured.FeatureId,
+                SiegeSessionId = configured.SiegeSessionId,
+                RuleSetRevision = configured.Revision,
+                FrozenRulesJson = configured.RulesJson,
+                FactSnapshotId = invocation.Facts.SnapshotId,
+                Coordination = configured.Timing is { } timing ? new()
+                {
+                    DueAtUtc = trigger.OccurredAtUtc.AddSeconds(timing.ConnectionDelaySeconds),
+                    ExpiresAtUtc = trigger.OccurredAtUtc.AddSeconds(timing.FreshnessSeconds),
+                    PredecessorExecutionIds = invocation.ProtectionResults
+                        .Where(item => item.ExecutionId.HasValue).Select(item => item.ExecutionId!.Value).ToArray()
+                } : null
+            }, ct).ConfigureAwait(false);
+            execution = Require(start, "start rules execution");
+        }
         invocation.ExecutionIds[execution.FeatureId] = execution.ExecutionId;
         if (execution.State is RuleFeatureExecutionState.Stopped or RuleFeatureExecutionState.Completed)
         {

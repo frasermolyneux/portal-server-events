@@ -14,6 +14,7 @@ internal sealed record RuleInvocation(RuleTriggerEnvelope Trigger, RuleFactSnaps
     public ConcurrentBag<RuleActionCommand> Commands { get; } = [];
     public ConcurrentDictionary<string, Guid> ExecutionIds { get; } = new(StringComparer.Ordinal);
     public ConcurrentBag<Guid> PendingExecutionIds { get; } = [];
+    public Guid? WelcomeExecutionToResume { get; set; }
     public Lazy<Task<IpIntelligenceDto?>>? IntelligenceLookup { get; init; }
     public bool SuppressWelcome { get; set; }
     public IReadOnlyList<FeatureProcessingResult> ProtectionResults { get; set; } = [];
