@@ -7,8 +7,11 @@ using Moq;
 
 using MX.Api.Abstractions;
 using MX.Api.Client;
+using MX.Api.Client.Auth;
 using MX.GeoLocation.Api.Client.V1;
 using MX.Observability.ApplicationInsights.Auditing;
+
+using RestSharp;
 
 using XtremeIdiots.Portal.Repository.Abstractions.Constants.V1;
 using XtremeIdiots.Portal.Repository.Abstractions.Interfaces.V1;
@@ -74,6 +77,77 @@ public sealed class FeatureExecutionOrchestratorTests
         Assert.Equal(second, await Create(storage, executor).ProcessAsync(invocation, snapshot, default));
         Assert.Equal(2, writes);
         storage.Api.Verify(item => item.GetExecution(It.IsAny<Guid>(), It.IsAny<Guid>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReleasedClientStaleConflictReconcilesOnlyMatchingCompletedNoMatch(bool matching)
+    {
+        var execution = new RuleFeatureExecutionDto
+        {
+            ExecutionId = Guid.NewGuid(),
+            GameServerId = Guid.NewGuid(),
+            ConnectionId = Guid.NewGuid(),
+            FeatureId = "vpn-protection",
+            FrozenRulesJson = "{}"
+        };
+        var progress = new RuleExecutionProgress
+        {
+            MatchEvidence = new() { Version = 1, NoMatchConfirmed = true, FalseRuleIds = ["known"] }
+        };
+        var authoritative = execution with
+        {
+            Version = execution.Version + 1,
+            State = matching ? RuleFeatureExecutionState.Completed : RuleFeatureExecutionState.Evaluating,
+            MatchStatus = RuleExecutionMatchStatus.NoMatch,
+            RuleIndex = 1,
+            ActionIndex = 0,
+            DecisionSnapshotJson = JsonSerializer.Serialize(progress, RulesSerialization.Options)
+        };
+        var rest = new Mock<IRestClientService>();
+        rest.Setup(item => item.ExecuteAsync(It.IsAny<string>(), It.IsAny<RestRequest>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, RestRequest request, CancellationToken _) => Task.FromResult(request.Method == Method.Put
+                ? new RestResponse
+                {
+                    StatusCode = HttpStatusCode.Conflict,
+                    Content = /*lang=json,strict*/ """{"errors":[{"code":"RULE_EXECUTION_STALE_VERSION","message":"ExpectedVersion does not match."}]}"""
+                }
+                : new RestResponse
+                {
+                    StatusCode = HttpStatusCode.OK,
+                    Content = JsonSerializer.Serialize(new ApiResponse<RuleFeatureExecutionDto>(authoritative))
+                }));
+        var token = new Mock<IApiTokenProvider>();
+        token.Setup(item => item.GetAccessTokenAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("token");
+        var api = new RuleExecutionsApi(NullLogger<BaseApi<RepositoryApiClientOptions>>.Instance,
+            token.Object, rest.Object, new RepositoryApiClientOptions { BaseUrl = "https://example.test", MaxRetryCount = 1 });
+        var versioned = new Mock<IVersionedRuleExecutionsApi>();
+        versioned.Setup(item => item.V1).Returns(api);
+        var repository = new Mock<IRepositoryApiClient>();
+        repository.Setup(item => item.RuleExecutions).Returns(versioned.Object);
+
+        Task<RuleFeatureExecutionDto> Persist() => FeatureExecutionOrchestrator.PersistProgressAsync(
+            repository.Object, execution, progress, 1, 0, RuleFeatureExecutionState.Completed,
+            NullLogger.Instance, DateTimeOffset.UtcNow, default);
+
+        if (matching)
+        {
+            var result = await Persist();
+            Assert.Equal(authoritative.ExecutionId, result.ExecutionId);
+            Assert.Equal(RuleFeatureExecutionState.Completed, result.State);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<ApiHttpRequestException>(Persist);
+            Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
+            Assert.Equal(ApiErrorCodes.RuleExecutionStaleVersion, Assert.Single(error.ErrorResponse!.Errors!).Code);
+        }
+        rest.Verify(item => item.ExecuteAsync(It.IsAny<string>(), It.Is<RestRequest>(request => request.Method == Method.Put),
+            It.IsAny<CancellationToken>()), Times.Once);
+        rest.Verify(item => item.ExecuteAsync(It.IsAny<string>(), It.Is<RestRequest>(request => request.Method == Method.Get),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
