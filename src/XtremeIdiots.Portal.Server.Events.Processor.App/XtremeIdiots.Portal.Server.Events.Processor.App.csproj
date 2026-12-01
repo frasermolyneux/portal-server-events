@@ -30,16 +30,16 @@
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="11.0.0" />
     <PackageReference Include="Azure.AI.ContentSafety" Version="1.*" />
     <PackageReference Include="Microsoft.FeatureManagement" Version="4.*" />
-    <PackageReference Include="MX.Api.Client" Version="2.3.101" />
+    <PackageReference Include="MX.Api.Client" Version="2.3.104" />
     <PackageReference Include="MX.Observability.ApplicationInsights.WorkerService" Version="1.1.50" />
     <PackageReference Include="MX.GeoLocation.Api.Client.V1" Version="1.2.159" />
     <PackageReference Include="MX.InvisionCommunity.Api.Client" Version="1.0.85" />
-    <PackageReference Include="XtremeIdiots.Portal.Settings.Contracts.V1" Version="5.0.16" />
-    <PackageReference Include="XtremeIdiots.Portal.RulesEngine.V1" Version="5.0.16" />
+    <PackageReference Include="XtremeIdiots.Portal.Settings.Contracts.V1" Version="5.0.24" />
+    <PackageReference Include="XtremeIdiots.Portal.RulesEngine.V1" Version="5.0.24" />
     <PackageReference Include="XtremeIdiots.Portal.Integrations.Servers.Abstractions.V1" Version="4.1.96" />
     <PackageReference Include="XtremeIdiots.Portal.Integrations.Servers.Api.Client.V1" Version="4.1.96" />
-    <PackageReference Include="XtremeIdiots.Portal.Repository.Abstractions.V1" Version="5.0.16" />
-    <PackageReference Include="XtremeIdiots.Portal.Repository.Api.Client.V1" Version="5.0.16" />
+    <PackageReference Include="XtremeIdiots.Portal.Repository.Abstractions.V1" Version="5.0.24" />
+    <PackageReference Include="XtremeIdiots.Portal.Repository.Api.Client.V1" Version="5.0.24" />
   </ItemGroup>
 
   <ItemGroup>
