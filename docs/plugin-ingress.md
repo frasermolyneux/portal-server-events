@@ -11,9 +11,11 @@ client-supplied server header, as the binding. Each operation inherits that poli
 before any Service Bus or HTTP forwarding. Every event in every batch must have a
 nonempty D-format `serverId` matching the bound server; rules evaluate, outcomes,
 and poll use `gameServerId`. All nested `serverId`/`gameServerId` values must also
-match the envelope. Case aliases that could confuse serializers are rejected.
+match the envelope. Duplicate property names, including escaped names and case
+aliases that could confuse serializers, are rejected from the original JSON text.
 Events and evaluate requests require `gameType: "CallOfDuty4x"`; nested game types
-cannot broaden that scope. Existing DTOs, queues, playtime observation validation,
+cannot broaden that scope; the spelling must match the canonical case-sensitive
+processor enum name. Existing DTOs, queues, playtime observation validation,
 broker IDs, and backend rules validation remain unchanged.
 
 Rules execution claims are made internally by the processor, not exposed as a

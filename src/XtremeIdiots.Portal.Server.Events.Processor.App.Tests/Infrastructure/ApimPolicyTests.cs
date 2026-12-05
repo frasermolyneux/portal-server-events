@@ -151,6 +151,34 @@ public class ApimPolicyTests
     }
 
     [Theory]
+    [InlineData(/*lang=json,strict*/ """[{"serverId":"22222222-2222-2222-2222-222222222222","serverId":"11111111-1111-1111-1111-111111111111","gameType":"CallOfDuty4x"}]""")]
+    [InlineData(/*lang=json,strict*/ """[{"serverId":"11111111-1111-1111-1111-111111111111","server\u0049d":"11111111-1111-1111-1111-111111111111","gameType":"CallOfDuty4x"}]""")]
+    [InlineData(/*lang=json,strict*/ """[{"serverId":"11111111-1111-1111-1111-111111111111","gameType":"CallOfDuty4x","metadata":{"gameServerId":"22222222-2222-2222-2222-222222222222","gameServerId":"11111111-1111-1111-1111-111111111111"}}]""")]
+    [InlineData(/*lang=json,strict*/ """[{"serverId":"11111111-1111-1111-1111-111111111111","gameType":"CallOfDuty4","gameType":"CallOfDuty4x"}]""")]
+    public void RawDuplicateNamesAreRejectedBeforeParsingLosesThem(string body) =>
+        Assert.Equal(400, Validate(Context("post-events-chat-message", body)));
+
+    [Fact]
+    public void JsonStringsAndSeparateObjectScopesDoNotCauseFalseDuplicateRejections()
+    {
+        var body = $$"""
+            [{"serverId":"{{ServerId}}","gameType":"CallOfDuty4x",
+              "message":"braces {} [] colon: comma, escaped quote \" and slash \\ and unicode \u0049",
+              "players":[{"username":"one"},{"username":"two"}],
+              "values":[true,false,null,-42,0.5,1e-3]}]
+            """;
+        Assert.Equal(0, Validate(Context("post-events-chat-message", body)));
+    }
+
+    [Theory]
+    [InlineData("callofduty4x")]
+    [InlineData("CALLOFDUTY4X")]
+    [InlineData("CallOfDuty4")]
+    public void NoncanonicalGameTypeCannotReceiveAcceptance(string gameType) =>
+        Assert.Equal(403, Validate(Context("post-events-player-connected",
+            $"[{Event(ServerId).Replace("CallOfDuty4x", gameType)}]")));
+
+    [Theory]
     [InlineData("CallOfDuty4x", 0)]
     [InlineData("24", 0)]
     [InlineData("CallOfDuty4", 403)]

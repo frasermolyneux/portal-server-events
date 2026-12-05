@@ -74,11 +74,47 @@
         return 400;
       }
       Newtonsoft.Json.Linq.JToken payload;
+      var requestBody = context.Request.Body.As&lt;string&gt;(true);
       try
       {
-        payload = Newtonsoft.Json.Linq.JToken.Parse(context.Request.Body.As&lt;string&gt;(true));
+        payload = Newtonsoft.Json.Linq.JToken.Parse(requestBody);
       }
       catch (System.Exception)
+      {
+        return 400;
+      }
+      /* JToken.Parse replaces exact duplicates; inspect the preserved raw property names. */
+      var tokens = System.Text.RegularExpressions.Regex.Matches(requestBody,
+        &quot;\&quot;(?:[^\&quot;\\\\]|\\\\.)*\&quot;|[{}\\[\\]:,]|true|false|null|-?[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?&quot;);
+      var objectNames = new System.Collections.Generic.Stack&lt;System.Collections.Generic.HashSet&lt;string&gt;&gt;();
+      var previousEnd = 0;
+      for (var index = 0; index &lt; tokens.Count; index++)
+      {
+        var token = tokens[index];
+        if (!string.IsNullOrWhiteSpace(requestBody.Substring(previousEnd, token.Index - previousEnd)))
+        {
+          return 400;
+        }
+        previousEnd = token.Index + token.Length;
+        if (token.Value == &quot;{&quot;)
+        {
+          objectNames.Push(new System.Collections.Generic.HashSet&lt;string&gt;(System.StringComparer.OrdinalIgnoreCase));
+        }
+        else if (token.Value == &quot;}&quot;)
+        {
+          objectNames.Pop();
+        }
+        else if (token.Value.StartsWith(&quot;\&quot;&quot;, System.StringComparison.Ordinal) &amp;&amp;
+                 index + 1 &lt; tokens.Count &amp;&amp; tokens[index + 1].Value == &quot;:&quot;)
+        {
+          var propertyName = Newtonsoft.Json.JsonConvert.DeserializeObject&lt;string&gt;(token.Value);
+          if (!objectNames.Peek().Add(propertyName))
+          {
+            return 400;
+          }
+        }
+      }
+      if (!string.IsNullOrWhiteSpace(requestBody.Substring(previousEnd)))
       {
         return 400;
       }
@@ -125,13 +161,8 @@
         objects.AddRange(root.Descendants().OfType&lt;Newtonsoft.Json.Linq.JObject&gt;());
         foreach (var item in objects)
         {
-          var names = new System.Collections.Generic.HashSet&lt;string&gt;(System.StringComparer.OrdinalIgnoreCase);
           foreach (var property in item.Properties())
           {
-            if (!names.Add(property.Name))
-            {
-              return 400;
-            }
             if (property.Name.Equals(&quot;serverId&quot;, System.StringComparison.OrdinalIgnoreCase) ||
                 property.Name.Equals(&quot;gameServerId&quot;, System.StringComparison.OrdinalIgnoreCase))
             {
@@ -152,7 +183,7 @@
               {
                 return 400;
               }
-              if (!string.Equals((string)property.Value, &quot;CallOfDuty4x&quot;, System.StringComparison.OrdinalIgnoreCase))
+              if (!string.Equals((string)property.Value, &quot;CallOfDuty4x&quot;, System.StringComparison.Ordinal))
               {
                 return 403;
               }
