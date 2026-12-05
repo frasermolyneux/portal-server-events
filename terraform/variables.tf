@@ -65,3 +65,9 @@ variable "portal_core_state" {
 variable "tags" {
   default = {}
 }
+
+variable "cod4x_allow_legacy_subscription" {
+  description = "Temporary migration exception for only the exact existing shared subscription exported by portal-environments. Disable after user-controlled plugin migration."
+  type        = bool
+  default     = false
+}

@@ -1,0 +1,182 @@
+<policies>
+  <inbound>
+    <base />
+    <set-variable name="ingressValidationStatus" value="@{
+      var subscriptionId = context.Subscription == null ? &quot;&quot; : context.Subscription.Id;
+      var legacy = ${allow_legacy_subscription} &amp;&amp; context.Subscription != null &amp;&amp;
+        !string.IsNullOrEmpty(&quot;${legacy_subscription_id}&quot;) &amp;&amp; subscriptionId == &quot;${legacy_subscription_id}&quot;;
+      var prefix = &quot;cod4x-server-&quot;;
+      System.Guid boundServerId;
+      if (!legacy &amp;&amp; (!subscriptionId.StartsWith(prefix, System.StringComparison.Ordinal) ||
+          !System.Guid.TryParseExact(subscriptionId.Substring(prefix.Length), &quot;D&quot;, out boundServerId) ||
+          boundServerId == System.Guid.Empty || subscriptionId != prefix + boundServerId.ToString(&quot;D&quot;)))
+      {
+        return 403;
+      }
+      if (legacy)
+      {
+        boundServerId = System.Guid.Empty;
+      }
+      else
+      {
+        boundServerId = System.Guid.Parse(subscriptionId.Substring(prefix.Length));
+      }
+
+      string[] rotationIds;
+      if (context.Request.Headers.TryGetValue(&quot;X-Portal-Credential-Rotation-Id&quot;, out rotationIds))
+      {
+        System.Guid rotationId;
+        if (rotationIds.Length != 1 || !System.Guid.TryParseExact(rotationIds[0], &quot;D&quot;, out rotationId) ||
+            rotationId == System.Guid.Empty || rotationIds[0] != rotationId.ToString(&quot;D&quot;))
+        {
+          return 400;
+        }
+      }
+
+      var operation = context.Operation.Id;
+      if (operation == &quot;get-active-bans&quot;)
+      {
+        var query = context.Request.Url.Query;
+        foreach (var parameter in query)
+        {
+          if ((parameter.Key != &quot;gameType&quot; &amp;&amp; parameter.Key != &quot;skipEntries&quot; &amp;&amp; parameter.Key != &quot;takeEntries&quot;) ||
+              parameter.Value.Length != 1)
+          {
+            return 400;
+          }
+          if (parameter.Key == &quot;gameType&quot;)
+          {
+            if (parameter.Value[0] != &quot;CallOfDuty4x&quot; &amp;&amp; parameter.Value[0] != &quot;24&quot;)
+            {
+              return 403;
+            }
+          }
+          else
+          {
+            int pageValue;
+            if (!System.Int32.TryParse(parameter.Value[0], out pageValue) ||
+                pageValue &lt; 0 || (parameter.Key == &quot;takeEntries&quot; &amp;&amp; pageValue == 0))
+            {
+              return 400;
+            }
+          }
+        }
+        return query.ContainsKey(&quot;gameType&quot;) ? 0 : 400;
+      }
+
+      var events = operation.StartsWith(&quot;post-events-&quot;, System.StringComparison.Ordinal);
+      if (!events &amp;&amp; operation != &quot;post-rules-evaluate&quot; &amp;&amp; operation != &quot;post-rules-outcomes&quot; &amp;&amp; operation != &quot;post-rules-poll&quot;)
+      {
+        return 403;
+      }
+      if (context.Request.Body == null)
+      {
+        return 400;
+      }
+      Newtonsoft.Json.Linq.JToken payload;
+      try
+      {
+        payload = Newtonsoft.Json.Linq.JToken.Parse(context.Request.Body.As&lt;string&gt;(true));
+      }
+      catch (System.Exception)
+      {
+        return 400;
+      }
+      var envelopes = new Newtonsoft.Json.Linq.JArray();
+      if (events)
+      {
+        if (payload.Type != Newtonsoft.Json.Linq.JTokenType.Array || !payload.HasValues)
+        {
+          return 400;
+        }
+        envelopes = (Newtonsoft.Json.Linq.JArray)payload;
+      }
+      else
+      {
+        envelopes.Add(payload);
+      }
+
+      foreach (var envelope in envelopes)
+      {
+        if (envelope.Type != Newtonsoft.Json.Linq.JTokenType.Object)
+        {
+          return 400;
+        }
+        var root = (Newtonsoft.Json.Linq.JObject)envelope;
+        var serverProperty = root.Properties().FirstOrDefault(p =>
+          p.Name.Equals(events ? &quot;serverId&quot; : &quot;gameServerId&quot;, System.StringComparison.OrdinalIgnoreCase));
+        System.Guid requestServerId;
+        if (serverProperty == null || serverProperty.Value.Type != Newtonsoft.Json.Linq.JTokenType.String ||
+            !System.Guid.TryParseExact((string)serverProperty.Value, &quot;D&quot;, out requestServerId) || requestServerId == System.Guid.Empty)
+        {
+          return 400;
+        }
+        if (!legacy &amp;&amp; requestServerId != boundServerId)
+        {
+          return 403;
+        }
+        var requiresGameType = events || operation == &quot;post-rules-evaluate&quot;;
+        if (requiresGameType &amp;&amp; !root.Properties().Any(p => p.Name.Equals(&quot;gameType&quot;, System.StringComparison.OrdinalIgnoreCase)))
+        {
+          return 400;
+        }
+
+        var objects = new System.Collections.Generic.List&lt;Newtonsoft.Json.Linq.JObject&gt; { root };
+        objects.AddRange(root.Descendants().OfType&lt;Newtonsoft.Json.Linq.JObject&gt;());
+        foreach (var item in objects)
+        {
+          var names = new System.Collections.Generic.HashSet&lt;string&gt;(System.StringComparer.OrdinalIgnoreCase);
+          foreach (var property in item.Properties())
+          {
+            if (!names.Add(property.Name))
+            {
+              return 400;
+            }
+            if (property.Name.Equals(&quot;serverId&quot;, System.StringComparison.OrdinalIgnoreCase) ||
+                property.Name.Equals(&quot;gameServerId&quot;, System.StringComparison.OrdinalIgnoreCase))
+            {
+              System.Guid nestedServerId;
+              if (property.Value.Type != Newtonsoft.Json.Linq.JTokenType.String ||
+                  !System.Guid.TryParseExact((string)property.Value, &quot;D&quot;, out nestedServerId) || nestedServerId == System.Guid.Empty)
+              {
+                return 400;
+              }
+              if (nestedServerId != requestServerId)
+              {
+                return 403;
+              }
+            }
+            if (property.Name.Equals(&quot;gameType&quot;, System.StringComparison.OrdinalIgnoreCase))
+            {
+              if (property.Value.Type != Newtonsoft.Json.Linq.JTokenType.String)
+              {
+                return 400;
+              }
+              if (!string.Equals((string)property.Value, &quot;CallOfDuty4x&quot;, System.StringComparison.OrdinalIgnoreCase))
+              {
+                return 403;
+              }
+            }
+          }
+        }
+      }
+      return 0;
+    }" />
+    <choose>
+      <when condition="@((int)context.Variables[&quot;ingressValidationStatus&quot;] != 0)">
+        <return-response>
+          <set-status code="@((int)context.Variables[&quot;ingressValidationStatus&quot;])" reason="Invalid ingress identity or scope" />
+          <set-header name="Content-Type" exists-action="override">
+            <value>application/json</value>
+          </set-header>
+          <set-body>{"error":"Invalid ingress identity or scope."}</set-body>
+        </return-response>
+      </when>
+    </choose>
+    <set-header name="X-Portal-GameServerId" exists-action="delete" />
+    <set-header name="Ocp-Apim-Subscription-Key" exists-action="delete" />
+  </inbound>
+  <backend><base /></backend>
+  <outbound><base /></outbound>
+  <on-error><base /></on-error>
+</policies>
