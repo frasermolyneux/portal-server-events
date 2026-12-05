@@ -94,13 +94,17 @@
         return 400;
       }
       /* JToken.Parse replaces exact duplicates; inspect the preserved raw property names. */
-      var tokens = System.Text.RegularExpressions.Regex.Matches(requestBody,
+      var tokenizer = new System.Text.RegularExpressions.Regex(
         &quot;\&quot;(?:[^\&quot;\\\\]|\\\\.)*\&quot;|[{}\\[\\]:,]|true|false|null|-?[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?&quot;);
       var objectNames = new System.Collections.Generic.Stack&lt;System.Collections.Generic.HashSet&lt;string&gt;&gt;();
       var previousEnd = 0;
-      for (var index = 0; index &lt; tokens.Count; index++)
+      while (previousEnd &lt; requestBody.Length)
       {
-        var token = tokens[index];
+        var token = tokenizer.Match(requestBody, previousEnd);
+        if (!token.Success)
+        {
+          break;
+        }
         if (!string.IsNullOrWhiteSpace(requestBody.Substring(previousEnd, token.Index - previousEnd)))
         {
           return 400;
@@ -114,13 +118,20 @@
         {
           objectNames.Pop();
         }
-        else if (token.Value.StartsWith(&quot;\&quot;&quot;, System.StringComparison.Ordinal) &amp;&amp;
-                 index + 1 &lt; tokens.Count &amp;&amp; tokens[index + 1].Value == &quot;:&quot;)
+        else if (token.Value.StartsWith(&quot;\&quot;&quot;, System.StringComparison.Ordinal))
         {
-          var propertyName = Newtonsoft.Json.JsonConvert.DeserializeObject&lt;string&gt;(token.Value);
-          if (!objectNames.Peek().Add(propertyName))
+          var next = previousEnd;
+          while (next &lt; requestBody.Length &amp;&amp; char.IsWhiteSpace(requestBody[next]))
           {
-            return 400;
+            next++;
+          }
+          if (next &lt; requestBody.Length &amp;&amp; requestBody[next] == ':')
+          {
+            var propertyName = Newtonsoft.Json.JsonConvert.DeserializeObject&lt;string&gt;(token.Value);
+            if (!objectNames.Peek().Add(propertyName))
+            {
+              return 400;
+            }
           }
         }
       }
