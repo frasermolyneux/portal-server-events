@@ -23,11 +23,21 @@
       }
 
       string[] rotationIds;
-      if (context.Request.Headers.TryGetValue(&quot;X-Portal-Credential-Rotation-Id&quot;, out rotationIds))
+      string[] nonces;
+      var hasRotation = context.Request.Headers.TryGetValue(&quot;X-Portal-Credential-Rotation-Id&quot;, out rotationIds);
+      var hasNonce = context.Request.Headers.TryGetValue(&quot;X-Portal-Credential-Nonce&quot;, out nonces);
+      if (hasRotation != hasNonce)
+      {
+        return 400;
+      }
+      if (hasRotation)
       {
         System.Guid rotationId;
+        System.Guid nonce;
         if (rotationIds.Length != 1 || !System.Guid.TryParseExact(rotationIds[0], &quot;D&quot;, out rotationId) ||
-            rotationId == System.Guid.Empty || rotationIds[0] != rotationId.ToString(&quot;D&quot;))
+            rotationId == System.Guid.Empty || rotationIds[0] != rotationId.ToString(&quot;D&quot;) ||
+            nonces.Length != 1 || !System.Guid.TryParseExact(nonces[0], &quot;D&quot;, out nonce) ||
+            nonce == System.Guid.Empty || nonces[0] != nonce.ToString(&quot;D&quot;))
         {
           return 400;
         }

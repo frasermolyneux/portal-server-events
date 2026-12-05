@@ -1,6 +1,4 @@
 using System.Reflection;
-using System.Security.Cryptography;
-using System.Text;
 using System.Xml.Linq;
 
 using Microsoft.CodeAnalysis;
@@ -17,6 +15,7 @@ public class ApimPolicyTests
 {
     private const string ServerId = "11111111-1111-1111-1111-111111111111";
     private const string OtherServerId = "22222222-2222-2222-2222-222222222222";
+    private const string Nonce = "33333333-3333-3333-3333-333333333333";
     private const string LegacyId = "fc699b4d-35a6-44da-a837-068dbd56095d";
     private static readonly Func<GatewayContext, int> Validate = CompileValidation(allowLegacy: false);
     private static readonly Func<GatewayContext, int> ValidateWithLegacy = CompileValidation(allowLegacy: true);
@@ -239,12 +238,30 @@ public class ApimPolicyTests
     [InlineData("00000000-0000-0000-0000-000000000000")]
     [InlineData("AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA")]
     [InlineData("11111111111111111111111111111111")]
-    public void SuppliedRotationIdMustBeCanonicalNonemptyGuid(string rotationId)
+    public void BothCredentialHeadersMustBeCanonicalNonemptyGuids(string value)
     {
         var context = Context("post-events-server-connected", $"[{Event(ServerId)}]");
-        context.Request.Headers["X-Portal-Credential-Rotation-Id"] = [rotationId];
+        context.Request.Headers["X-Portal-Credential-Rotation-Id"] = [value];
+        context.Request.Headers["X-Portal-Credential-Nonce"] = [Nonce];
         Assert.Equal(400, Validate(context));
-        context.Request.Headers["X-Portal-Credential-Rotation-Id"] = [ServerId, ServerId];
+        context.Request.Headers["X-Portal-Credential-Rotation-Id"] = [OtherServerId];
+        context.Request.Headers["X-Portal-Credential-Nonce"] = [value];
+        Assert.Equal(400, Validate(context));
+        context.Request.Headers["X-Portal-Credential-Nonce"] = [Nonce, Nonce];
+        Assert.Equal(400, Validate(context));
+        context.Request.Headers["X-Portal-Credential-Nonce"] = [Nonce];
+        context.Request.Headers["X-Portal-Credential-Rotation-Id"] = [OtherServerId, OtherServerId];
+        Assert.Equal(400, Validate(context));
+    }
+
+    [Fact]
+    public void MissingCredentialHeaderPartnerIsRejected()
+    {
+        var context = Context("post-events-server-connected", $"[{Event(ServerId)}]");
+        context.Request.Headers["X-Portal-Credential-Rotation-Id"] = [OtherServerId];
+        Assert.Equal(400, Validate(context));
+        context.Request.Headers.Remove("X-Portal-Credential-Rotation-Id");
+        context.Request.Headers["X-Portal-Credential-Nonce"] = [Nonce];
         Assert.Equal(400, Validate(context));
     }
 
@@ -254,21 +271,33 @@ public class ApimPolicyTests
         var context = Context("post-events-server-connected", $"[{Event(ServerId)}]");
         context.Subscription = new($"cod4x-server-{ServerId}", "fresh-primary-key");
         context.Request.Headers["X-Portal-Credential-Rotation-Id"] = [OtherServerId];
+        context.Request.Headers["X-Portal-Credential-Nonce"] = [Nonce];
         context.Request.Headers["X-Portal-GameServerId"] = [OtherServerId];
         context.Request.Headers["X-Portal-Key-Sha256"] = [new string('0', 64)];
+        context.Request.Headers["X-Portal-Receipt-Mac"] = [new string('0', 64)];
         context.Request.Headers["Ocp-Apim-Subscription-Key"] = ["spoofed"];
         Assert.Equal(0, Validate(context));
         var receipt = JObject.Parse(Receipt(context))["credentialReceipt"]!;
-        Assert.Equal(5, ((JObject)receipt).Count);
-        Assert.Equal(1, (int?)receipt["protocolVersion"]);
+        Assert.Equal(6, ((JObject)receipt).Count);
+        Assert.Equal(2, (int?)receipt["protocolVersion"]);
         Assert.Equal(ServerId, (string?)receipt["gameServerId"]);
         Assert.Equal(context.Subscription.Id, (string?)receipt["subscriptionId"]);
         Assert.Equal(OtherServerId, (string?)receipt["rotationId"]);
-        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(context.Subscription.Key))),
-            (string?)receipt["keySha256"]);
+        Assert.Equal(Nonce, (string?)receipt["nonce"]);
+        Assert.Equal("587db95429678643b0c5deb200bca3b7fe0edd97a9d01bcbb2267de970385bc0",
+            (string?)receipt["receiptMac"]);
         Assert.DoesNotContain(context.Subscription.Key, Receipt(context));
         context.Subscription = context.Subscription with { Key = "fresh-secondary-key" };
-        Assert.NotEqual((string?)receipt["keySha256"], (string?)JObject.Parse(Receipt(context))["credentialReceipt"]!["keySha256"]);
+        Assert.NotEqual((string?)receipt["receiptMac"], (string?)JObject.Parse(Receipt(context))["credentialReceipt"]!["receiptMac"]);
+        context.Subscription = context.Subscription with { Key = "fresh-primary-key" };
+        context.Request.Headers["X-Portal-Credential-Nonce"] = [OtherServerId];
+        Assert.NotEqual((string?)receipt["receiptMac"], (string?)JObject.Parse(Receipt(context))["credentialReceipt"]!["receiptMac"]);
+        context.Request.Headers["X-Portal-Credential-Nonce"] = [Nonce];
+        context.Request.Headers["X-Portal-Credential-Rotation-Id"] = [ServerId];
+        Assert.NotEqual((string?)receipt["receiptMac"], (string?)JObject.Parse(Receipt(context))["credentialReceipt"]!["receiptMac"]);
+        context.Request.Headers["X-Portal-Credential-Rotation-Id"] = [OtherServerId];
+        context.Subscription = context.Subscription with { Id = $"cod4x-server-{OtherServerId}" };
+        Assert.NotEqual((string?)receipt["receiptMac"], (string?)JObject.Parse(Receipt(context))["credentialReceipt"]!["receiptMac"]);
     }
 
     [Fact]
@@ -278,6 +307,7 @@ public class ApimPolicyTests
         Assert.Equal(0, Validate(context));
         Assert.Empty(Receipt(context));
         context.Request.Headers["X-Portal-Credential-Rotation-Id"] = [OtherServerId];
+        context.Request.Headers["X-Portal-Credential-Nonce"] = [Nonce];
         context.Subscription = new(LegacyId);
         Assert.Equal(0, ValidateWithLegacy(context));
         Assert.Empty(Receipt(context));

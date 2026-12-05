@@ -256,23 +256,28 @@ resource "azurerm_api_management_api_operation_policy" "cod4x_ingest_events_post
           <set-body>@{
             var subscriptionId = context.Subscription.Id;
             string[] rotationIds;
-            if (!subscriptionId.StartsWith(&quot;cod4x-server-&quot;, System.StringComparison.Ordinal) || !context.Request.Headers.TryGetValue(&quot;X-Portal-Credential-Rotation-Id&quot;, out rotationIds))
+            string[] nonces;
+            if (!subscriptionId.StartsWith(&quot;cod4x-server-&quot;, System.StringComparison.Ordinal) || !context.Request.Headers.TryGetValue(&quot;X-Portal-Credential-Rotation-Id&quot;, out rotationIds) || !context.Request.Headers.TryGetValue(&quot;X-Portal-Credential-Nonce&quot;, out nonces))
             {
               return &quot;&quot;;
             }
-            string keySha256;
-            using (var sha256 = System.Security.Cryptography.SHA256.Create())
+            var gameServerId = subscriptionId.Substring(&quot;cod4x-server-&quot;.Length);
+            var message = &quot;portal-cod4x-credential-receipt:v2\n&quot; + gameServerId + &quot;\n&quot; +
+              subscriptionId + &quot;\n&quot; + rotationIds[0] + &quot;\n&quot; + nonces[0];
+            string receiptMac;
+            using (var hmac = new System.Security.Cryptography.HMACSHA256(System.Text.Encoding.UTF8.GetBytes(context.Subscription.Key)))
             {
-              keySha256 = System.BitConverter.ToString(sha256.ComputeHash(System.Text.Encoding.UTF8.GetBytes(context.Subscription.Key)))
+              receiptMac = System.BitConverter.ToString(hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(message)))
                 .Replace(&quot;-&quot;, &quot;&quot;).ToLowerInvariant();
             }
             return new Newtonsoft.Json.Linq.JObject(
               new Newtonsoft.Json.Linq.JProperty(&quot;credentialReceipt&quot;, new Newtonsoft.Json.Linq.JObject(
-                new Newtonsoft.Json.Linq.JProperty(&quot;protocolVersion&quot;, 1),
-                new Newtonsoft.Json.Linq.JProperty(&quot;gameServerId&quot;, subscriptionId.Substring(&quot;cod4x-server-&quot;.Length)),
+                new Newtonsoft.Json.Linq.JProperty(&quot;protocolVersion&quot;, 2),
+                new Newtonsoft.Json.Linq.JProperty(&quot;gameServerId&quot;, gameServerId),
                 new Newtonsoft.Json.Linq.JProperty(&quot;subscriptionId&quot;, subscriptionId),
                 new Newtonsoft.Json.Linq.JProperty(&quot;rotationId&quot;, rotationIds[0]),
-                new Newtonsoft.Json.Linq.JProperty(&quot;keySha256&quot;, keySha256)
+                new Newtonsoft.Json.Linq.JProperty(&quot;nonce&quot;, nonces[0]),
+                new Newtonsoft.Json.Linq.JProperty(&quot;receiptMac&quot;, receiptMac)
               ))
             ).ToString(Newtonsoft.Json.Formatting.None);
           }</set-body>

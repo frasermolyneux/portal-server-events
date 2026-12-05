@@ -33,41 +33,57 @@ Missing, repeated, malformed, or additional query parameters are rejected.
 These bans are game-wide, not per-server bans, preserving the shared CoD4x ban
 cache. Subscription authentication is still required.
 
-## Credential receipt v1
+## Credential receipt v2
 
 The optional plugin config `credentialRotationId` and request header
 `X-Portal-Credential-Rotation-Id` carry the same nonempty lowercase D-format UUID
-for the current Agent operation. This is a correlation token, **not authorization**.
-Malformed or repeated supplied headers return 400. Missing headers retain ordinary
-event success with an empty body and no credential proof.
+for the current Agent operation. The plugin also sends a fresh per-request
+cryptographically random 16-byte, nonempty lowercase D-format UUID in
+`X-Portal-Credential-Nonce`. These fields are correlation, **not authorization**.
+Both headers must be present together, each exactly once and canonical; otherwise
+the gateway returns 400. When neither is present, ordinary event success retains
+an empty body and no credential proof.
 
-Only a validated dedicated subscription with a valid rotation header receives
+Only a validated dedicated subscription with both valid headers receives
 this JSON body on event HTTP 202, after Service Bus accepts the entire batch:
 
 ```json
 {
   "credentialReceipt": {
-    "protocolVersion": 1,
+    "protocolVersion": 2,
     "gameServerId": "11111111-1111-1111-1111-111111111111",
     "subscriptionId": "cod4x-server-11111111-1111-1111-1111-111111111111",
     "rotationId": "22222222-2222-2222-2222-222222222222",
-    "keySha256": "<64 lowercase hexadecimal characters>"
+    "nonce": "33333333-3333-3333-3333-333333333333",
+    "receiptMac": "<64 lowercase hexadecimal characters>"
   }
 }
 ```
 
 `gameServerId` and `subscriptionId` are derived from the authenticated subscription.
-`keySha256` is SHA-256 of the UTF-8 **matched `context.Subscription.Key`**, not of
-a client-supplied fingerprint or header. Neither raw keys nor receipt fingerprints
-are explicitly logged by the policy. A receipt proves gateway/broker acceptance,
-not completion of downstream event processing.
+`receiptMac` is lowercase HMAC-SHA256 hex, keyed with the UTF-8 **matched
+`context.Subscription.Key`**. The UTF-8 input is the literal
+`portal-cod4x-credential-receipt:v2`, followed by the canonical `gameServerId`,
+`subscriptionId`, `rotationId`, and `nonce` in that order, separated by LF
+characters with no trailing LF. It never uses a client-supplied key or MAC.
+Neither raw keys nor receipts are explicitly logged by the policy. The gateway
+emits a receipt only after broker acceptance, not downstream processing.
+The APIM expression documentation lists `context.Subscription.Key` but does not
+specify its primary/secondary selection semantics. Before release, verify on a
+non-production gateway that the MAC uses the actually authenticated key for
+requests with each slot, including after rotation; the local expression harness
+cannot establish this runtime behavior.
 
 The plugin validates and holds this receipt in memory for its loaded configuration
-and exposes it through RCON health. The Agent must compare the server, subscription,
-operation rotation UUID, and freshly rotated key hash. A 200/202 status, subscription
-ID alone, key-slot name, or an Agent-authored gateway probe cannot prove that the
-loaded plugin used the fresh credential. Plugin/Agent receipt support must ship
-together; older plugins continue to work without providing proof.
+and exposes it as present through RCON health. The Agent verifies the server,
+subscription and operation rotation UUID and recomputes the MAC with the freshly
+rotated key using constant-time comparison. The plugin checks that the nonce
+matches its request. The MAC and nonce prevent outsiders from substituting or
+replaying a receipt for a different request; they are **not gateway-exclusive
+attestation**, because the plugin holds the same key and can forge a receipt. A
+200/202 status, subscription ID alone, key-slot name, or an Agent-authored gateway
+probe cannot prove that the loaded plugin used the fresh credential. Plugin/Agent
+receipt support must ship together; older plugins continue without proof.
 
 ## Migration and deployment ordering
 
@@ -87,6 +103,6 @@ in its owning environment stack. This repository does not rotate or disable that
 subscription, install plugins, or modify game servers for validation.
 
 Executable policy tests compile the deployed C# expressions as C# 7 and exercise
-binding, malformed batches, query scope, migration, rotation-header validation,
-authenticated-key hashing, and the Service Bus acceptance branch. Terraform
+binding, malformed batches, query scope, migration, paired-header validation,
+authenticated-key MAC and nonce binding, and the Service Bus acceptance branch. Terraform
 validation does not substitute for gateway runtime verification during deployment.
