@@ -69,10 +69,10 @@ characters with no trailing LF. It never uses a client-supplied key or MAC.
 Neither raw keys nor receipts are explicitly logged by the policy. The gateway
 emits a receipt only after broker acceptance, not downstream processing.
 The APIM expression documentation lists `context.Subscription.Key` but does not
-specify its primary/secondary selection semantics. Before release, verify on a
-non-production gateway that the MAC uses the actually authenticated key for
-requests with each slot, including after rotation; the local expression harness
-cannot establish this runtime behavior.
+specify its primary/secondary selection semantics. A development gateway test
+confirmed that requests using each initial key slot produced a MAC matching the
+authenticated key, not the other slot. This does not establish post-rotation
+behavior; the local expression harness cannot establish gateway runtime behavior.
 
 The plugin validates and holds this receipt in memory for its loaded configuration
 and exposes it as present through RCON health. The Agent verifies the server,
