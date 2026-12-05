@@ -143,6 +143,7 @@
           p.Name.Equals(events ? &quot;serverId&quot; : &quot;gameServerId&quot;, System.StringComparison.OrdinalIgnoreCase));
         System.Guid requestServerId;
         if (serverProperty == null || serverProperty.Value.Type != Newtonsoft.Json.Linq.JTokenType.String ||
+            ((string)serverProperty.Value).Length != 36 ||
             !System.Guid.TryParseExact((string)serverProperty.Value, &quot;D&quot;, out requestServerId) || requestServerId == System.Guid.Empty)
         {
           return 400;
@@ -167,7 +168,7 @@
                 property.Name.Equals(&quot;gameServerId&quot;, System.StringComparison.OrdinalIgnoreCase))
             {
               System.Guid nestedServerId;
-              if (property.Value.Type != Newtonsoft.Json.Linq.JTokenType.String ||
+              if (property.Value.Type != Newtonsoft.Json.Linq.JTokenType.String || ((string)property.Value).Length != 36 ||
                   !System.Guid.TryParseExact((string)property.Value, &quot;D&quot;, out nestedServerId) || nestedServerId == System.Guid.Empty)
               {
                 return 400;

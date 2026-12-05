@@ -179,6 +179,19 @@ public class ApimPolicyTests
             $"[{Event(ServerId).Replace("CallOfDuty4x", gameType)}]")));
 
     [Theory]
+    [InlineData(" ", "")]
+    [InlineData("", " ")]
+    [InlineData(" ", " ")]
+    public void PaddedServerGuidsAreMalformedAtEveryIdentityLevel(string prefix, string suffix)
+    {
+        var paddedServerId = prefix + ServerId + suffix;
+        Assert.Equal(400, Validate(Context("post-events-player-connected", $"[{Event(paddedServerId)}]")));
+        Assert.Equal(400, Validate(Context("post-rules-poll", $$"""{"gameServerId":"{{paddedServerId}}"}""")));
+        Assert.Equal(400, Validate(Context("post-rules-outcomes",
+            $$$"""{"gameServerId":"{{{ServerId}}}","claim":{"gameServerId":"{{{paddedServerId}}}"}}""")));
+    }
+
+    [Theory]
     [InlineData("CallOfDuty4x", 0)]
     [InlineData("24", 0)]
     [InlineData("CallOfDuty4", 403)]
