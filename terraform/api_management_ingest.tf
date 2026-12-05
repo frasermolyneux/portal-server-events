@@ -122,6 +122,11 @@ resource "azurerm_api_management_api_operation" "cod4x_ingest_events_post" {
   }
 
   response {
+    status_code = 403
+    description = "Subscription server or game scope mismatch"
+  }
+
+  response {
     status_code = 502
     description = "Service Bus forwarding failed"
   }
@@ -337,6 +342,16 @@ resource "azurerm_api_management_api_operation" "cod4x_ingest_active_bans_get" {
   }
 
   response {
+    status_code = 400
+    description = "Invalid ban query"
+  }
+
+  response {
+    status_code = 403
+    description = "Subscription or game scope mismatch"
+  }
+
+  response {
     status_code = 502
     description = "Repository API request failed"
   }
@@ -430,6 +445,11 @@ resource "azurerm_api_management_api_operation" "cod4x_ingest_rules_post" {
   response {
     status_code = 400
     description = "Invalid request"
+  }
+
+  response {
+    status_code = 403
+    description = "Subscription server or game scope mismatch"
   }
 
   response {

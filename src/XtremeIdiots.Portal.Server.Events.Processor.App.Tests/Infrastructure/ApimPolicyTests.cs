@@ -8,6 +8,9 @@ using Microsoft.CodeAnalysis.CSharp;
 
 using Newtonsoft.Json.Linq;
 
+using XtremeIdiots.Portal.Repository.Abstractions.Constants.V1;
+using XtremeIdiots.Portal.Repository.Abstractions.Models.V1.RulesEngine;
+
 namespace XtremeIdiots.Portal.Server.Events.Processor.App.Tests.Infrastructure;
 
 public class ApimPolicyTests
@@ -78,6 +81,30 @@ public class ApimPolicyTests
         request["claim"]!["command"]!["gameServerId"] = null;
         context.Request.Body = new(request.ToString());
         Assert.Equal(400, Validate(context));
+    }
+
+    [Fact]
+    public void CurrentRulesDtoShapesRemainCompatible()
+    {
+        var serverId = Guid.Parse(ServerId);
+        object[] requests =
+        [
+            new RuleTriggerEnvelope { GameServerId = serverId, GameType = GameType.CallOfDuty4x },
+            new RuleActionResult { GameServerId = serverId, Outcome = RuleActionExecutionOutcome.Applied },
+            new RulePollRequest { GameServerId = serverId }
+        ];
+        string[] operations = ["evaluate", "outcomes", "poll"];
+        for (var index = 0; index < requests.Length; index++)
+        {
+            var body = Newtonsoft.Json.JsonConvert.SerializeObject(requests[index]);
+            var context = Context($"post-rules-{operations[index]}", body);
+            Assert.Equal(0, Validate(context));
+            context.Subscription = new($"cod4x-server-{OtherServerId}");
+            Assert.Equal(403, Validate(context));
+            context.Subscription = new($"cod4x-server-{ServerId}");
+            context.Request.Body = new("{}");
+            Assert.Equal(400, Validate(context));
+        }
     }
 
     [Theory]
