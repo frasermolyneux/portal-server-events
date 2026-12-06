@@ -87,9 +87,11 @@ receipt support must ship together; older plugins continue without proof.
 
 ## Migration and deployment ordering
 
-`cod4x_allow_legacy_subscription` defaults to false. Production temporarily enables
-it for **only** `cod4x_plugin_api.legacy_subscription_id`, exported by the
-`portal-environments` remote state. There is no fallback for other subscriptions,
+`cod4x_allow_legacy_subscription` defaults to false and is disabled in production
+after the legitimate server's dedicated-credential migration. If a temporary
+migration exception is explicitly enabled, it accepts **only**
+`cod4x_plugin_api.legacy_subscription_id`, exported by the `portal-environments`
+remote state. There is no fallback for other subscriptions,
 the built-in master subscription, or unknown IDs. The shared subscription still
 requires valid server/game identities but cannot bind one server and never
 receives a credential receipt.
@@ -100,7 +102,9 @@ dedicated-credential provisioning and user-controlled plugin installation. Verif
 the loaded plugin's current-operation receipt with the Agent. Only after migration
 is confirmed should the exception be disabled and the shared subscription retired
 in its owning environment stack. This repository does not rotate or disable that
-subscription, install plugins, or modify game servers for validation.
+subscription, install plugins, or modify game servers for validation. Disabling
+the gateway exception rejects the shared credential on every CoD4x ingress
+operation without deleting or rotating the subscription resource.
 
 Executable policy tests compile the deployed C# expressions as C# 7 and exercise
 binding, malformed batches, query scope, migration, paired-header validation,
