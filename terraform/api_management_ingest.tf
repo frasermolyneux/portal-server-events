@@ -24,6 +24,19 @@ resource "azurerm_api_management_product_api" "cod4x_ingest" {
   resource_group_name = local.api_management.resource_group_name
 }
 
+resource "azurerm_api_management_api_policy" "cod4x_ingest" {
+  count = local.cod4x_ingest_enabled ? 1 : 0
+
+  api_name            = azurerm_api_management_api.cod4x_ingest[0].name
+  api_management_name = local.api_management.name
+  resource_group_name = local.api_management.resource_group_name
+
+  xml_content = templatefile("${path.module}/policies/cod4x_ingress.xml.tftpl", {
+    allow_legacy_subscription = var.cod4x_allow_legacy_subscription
+    legacy_subscription_id    = var.cod4x_allow_legacy_subscription ? local.cod4x_plugin_api.legacy_subscription_id : ""
+  })
+}
+
 locals {
   cod4x_ingest_event_operations = {
     player_connected = {
@@ -109,6 +122,11 @@ resource "azurerm_api_management_api_operation" "cod4x_ingest_events_post" {
   }
 
   response {
+    status_code = 403
+    description = "Subscription server or game scope mismatch"
+  }
+
+  response {
     status_code = 502
     description = "Service Bus forwarding failed"
   }
@@ -116,6 +134,8 @@ resource "azurerm_api_management_api_operation" "cod4x_ingest_events_post" {
 
 resource "azurerm_api_management_api_operation_policy" "cod4x_ingest_events_post" {
   for_each = local.cod4x_ingest_enabled ? local.cod4x_ingest_event_operations : {}
+
+  depends_on = [azurerm_api_management_api_policy.cod4x_ingest]
 
   api_name            = azurerm_api_management_api.cod4x_ingest[0].name
   api_management_name = local.api_management.name
@@ -230,6 +250,37 @@ resource "azurerm_api_management_api_operation_policy" "cod4x_ingest_events_post
       <when condition="@(((IResponse)context.Variables[&quot;serviceBusResponse&quot;]).StatusCode &gt;= 200 &amp;&amp; ((IResponse)context.Variables[&quot;serviceBusResponse&quot;]).StatusCode &lt; 300)">
         <return-response>
           <set-status code="202" reason="Accepted" />
+          <set-header name="Content-Type" exists-action="override">
+            <value>application/json</value>
+          </set-header>
+          <set-body>@{
+            var subscriptionId = context.Subscription.Id;
+            string[] rotationIds;
+            string[] nonces;
+            if (!subscriptionId.StartsWith(&quot;cod4x-server-&quot;, System.StringComparison.Ordinal) || !context.Request.Headers.TryGetValue(&quot;X-Portal-Credential-Rotation-Id&quot;, out rotationIds) || !context.Request.Headers.TryGetValue(&quot;X-Portal-Credential-Nonce&quot;, out nonces))
+            {
+              return &quot;&quot;;
+            }
+            var gameServerId = subscriptionId.Substring(&quot;cod4x-server-&quot;.Length);
+            var message = &quot;portal-cod4x-credential-receipt:v2\n&quot; + gameServerId + &quot;\n&quot; +
+              subscriptionId + &quot;\n&quot; + rotationIds[0] + &quot;\n&quot; + nonces[0];
+            string receiptMac;
+            using (var hmac = new System.Security.Cryptography.HMACSHA256(System.Text.Encoding.UTF8.GetBytes(context.Subscription.Key)))
+            {
+              receiptMac = System.BitConverter.ToString(hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(message)))
+                .Replace(&quot;-&quot;, &quot;&quot;).ToLowerInvariant();
+            }
+            return new Newtonsoft.Json.Linq.JObject(
+              new Newtonsoft.Json.Linq.JProperty(&quot;credentialReceipt&quot;, new Newtonsoft.Json.Linq.JObject(
+                new Newtonsoft.Json.Linq.JProperty(&quot;protocolVersion&quot;, 2),
+                new Newtonsoft.Json.Linq.JProperty(&quot;gameServerId&quot;, gameServerId),
+                new Newtonsoft.Json.Linq.JProperty(&quot;subscriptionId&quot;, subscriptionId),
+                new Newtonsoft.Json.Linq.JProperty(&quot;rotationId&quot;, rotationIds[0]),
+                new Newtonsoft.Json.Linq.JProperty(&quot;nonce&quot;, nonces[0]),
+                new Newtonsoft.Json.Linq.JProperty(&quot;receiptMac&quot;, receiptMac)
+              ))
+            ).ToString(Newtonsoft.Json.Formatting.None);
+          }</set-body>
         </return-response>
       </when>
       <otherwise>
@@ -269,7 +320,7 @@ resource "azurerm_api_management_api_operation" "cod4x_ingest_active_bans_get" {
   url_template        = "/active-bans"
 
   request {
-    description = "Returns active bans for the requested game type, proxied to the Repository API."
+    description = "Returns active CallOfDuty4x bans, proxied to the Repository API."
 
     query_parameter {
       name     = "gameType"
@@ -296,6 +347,16 @@ resource "azurerm_api_management_api_operation" "cod4x_ingest_active_bans_get" {
   }
 
   response {
+    status_code = 400
+    description = "Invalid ban query"
+  }
+
+  response {
+    status_code = 403
+    description = "Subscription or game scope mismatch"
+  }
+
+  response {
     status_code = 502
     description = "Repository API request failed"
   }
@@ -303,6 +364,8 @@ resource "azurerm_api_management_api_operation" "cod4x_ingest_active_bans_get" {
 
 resource "azurerm_api_management_api_operation_policy" "cod4x_ingest_active_bans_get" {
   count = local.cod4x_ingest_enabled ? 1 : 0
+
+  depends_on = [azurerm_api_management_api_policy.cod4x_ingest]
 
   api_name            = azurerm_api_management_api.cod4x_ingest[0].name
   api_management_name = local.api_management.name
@@ -320,7 +383,13 @@ resource "azurerm_api_management_api_operation_policy" "cod4x_ingest_active_bans
       <value>@("Bearer " + (string)context.Variables[&quot;repositoryToken&quot;])</value>
     </set-header>
     <set-backend-service base-url="${local.repository_api.api_management.endpoint}" />
-    <rewrite-uri template="/v1/admin-actions?filter=ActiveBans&amp;order=CreatedDesc" copy-unmatched-params="true" />
+    <rewrite-uri template="/v1/admin-actions?gameType=CallOfDuty4x&amp;filter=ActiveBans&amp;order=CreatedDesc" copy-unmatched-params="false" />
+    <set-query-parameter name="skipEntries" exists-action="override">
+      <value>@(context.Request.OriginalUrl.Query.GetValueOrDefault(&quot;skipEntries&quot;, &quot;0&quot;))</value>
+    </set-query-parameter>
+    <set-query-parameter name="takeEntries" exists-action="override">
+      <value>@(context.Request.OriginalUrl.Query.GetValueOrDefault(&quot;takeEntries&quot;, &quot;20&quot;))</value>
+    </set-query-parameter>
   </inbound>
   <backend>
     <base />
@@ -384,6 +453,11 @@ resource "azurerm_api_management_api_operation" "cod4x_ingest_rules_post" {
   }
 
   response {
+    status_code = 403
+    description = "Subscription server or game scope mismatch"
+  }
+
+  response {
     status_code = 500
     description = "Rules request failed"
   }
@@ -391,6 +465,8 @@ resource "azurerm_api_management_api_operation" "cod4x_ingest_rules_post" {
 
 resource "azurerm_api_management_api_operation_policy" "cod4x_ingest_rules_post" {
   for_each = local.cod4x_ingest_enabled ? local.cod4x_ingest_rules_operations : {}
+
+  depends_on = [azurerm_api_management_api_policy.cod4x_ingest]
 
   api_name            = azurerm_api_management_api.cod4x_ingest[0].name
   api_management_name = local.api_management.name

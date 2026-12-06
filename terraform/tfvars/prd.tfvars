@@ -2,6 +2,9 @@ workload_name = "portal-server-events"
 environment   = "prd"
 location      = "uksouth"
 
+# Production ingress requires dedicated server subscriptions after migration.
+cod4x_allow_legacy_subscription = false
+
 subscription_id = "32444f38-32f4-409f-889c-8e8aa2b5b4d1"
 
 platform_workloads_state = {
