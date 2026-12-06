@@ -47,6 +47,17 @@ References:
 
 ## Post-deployment validation
 
+Rules fact-snapshot consistency failures emit an error trace with
+`SnapshotIdPresent`, `ServerMatches`, `ConnectionMatches`, `GameMatches`,
+`PlayerGuidMatches`, and `IpMatches`. The trace includes the requested server,
+connection, observation, and returned snapshot IDs for read-only correlation.
+`PlayerGuidMatchesAfterTrim` distinguishes provider GUID trimming from a different
+identity; `SnapshotHasIp` indicates whether the returned snapshot already has an
+IP. Player GUID and IP values are not included in this diagnostic message.
+These diagnostics do not relax validation: mismatches still throw and preserve
+normal retry/dead-letter behavior. A missing requested IP remains compatible with
+an already-enriched connection snapshot.
+
 Do not treat deployment as complete until these checks pass:
 
 1. Compare seven-day `AppTraces` and `AppRequests` ingestion grouped by
