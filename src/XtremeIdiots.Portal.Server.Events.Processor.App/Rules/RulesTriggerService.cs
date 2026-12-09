@@ -538,11 +538,25 @@ internal sealed class RulesTriggerService(
                 PlayerIpAddress = trigger.PlayerIpAddress,
                 ObservedAtUtc = trigger.OccurredAtUtc
             }, ct).ConfigureAwait(false), "capture pre-observation rules facts");
-        if (facts.SnapshotId == Guid.Empty || facts.GameServerId != trigger.GameServerId ||
-            facts.ConnectionId != trigger.ConnectionId || facts.GameType != trigger.GameType ||
-            !string.Equals(facts.PlayerGuid, trigger.PlayerGuid, StringComparison.Ordinal) ||
-            trigger.PlayerIpAddress is not null && !string.Equals(facts.PlayerIpAddress, trigger.PlayerIpAddress, StringComparison.Ordinal))
+        var snapshotIdPresent = facts.SnapshotId != Guid.Empty;
+        var serverMatches = facts.GameServerId == trigger.GameServerId;
+        var connectionMatches = facts.ConnectionId == trigger.ConnectionId;
+        var gameMatches = facts.GameType == trigger.GameType;
+        var playerGuidMatches = string.Equals(facts.PlayerGuid, trigger.PlayerGuid, StringComparison.Ordinal);
+        var ipMatches = trigger.PlayerIpAddress is null ||
+            string.Equals(facts.PlayerIpAddress, trigger.PlayerIpAddress, StringComparison.Ordinal);
+        if (!snapshotIdPresent || !serverMatches || !connectionMatches || !gameMatches || !playerGuidMatches || !ipMatches)
         {
+            logger.LogError(
+                "Rules fact snapshot mismatch for server {ServerId}, connection {ConnectionId}, observation {ObservationId}, " +
+                "snapshot {SnapshotId}: " +
+                "SnapshotIdPresent={SnapshotIdPresent}, ServerMatches={ServerMatches}, ConnectionMatches={ConnectionMatches}, " +
+                "GameMatches={GameMatches}, PlayerGuidMatches={PlayerGuidMatches}, IpMatches={IpMatches}, " +
+                "PlayerGuidMatchesAfterTrim={PlayerGuidMatchesAfterTrim}, SnapshotHasIp={SnapshotHasIp}",
+                trigger.GameServerId, trigger.ConnectionId, trigger.ObservationId, facts.SnapshotId,
+                snapshotIdPresent, serverMatches, connectionMatches, gameMatches, playerGuidMatches, ipMatches,
+                string.Equals(facts.PlayerGuid, trigger.PlayerGuid?.Trim(), StringComparison.Ordinal),
+                facts.PlayerIpAddress is not null);
             throw new InvalidOperationException("Rules fact snapshot does not match its connection observation.");
         }
 
