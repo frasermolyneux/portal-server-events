@@ -181,6 +181,109 @@ public sealed class RulesTriggerServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData("SnapshotIdPresent")]
+    [InlineData("ServerMatches")]
+    [InlineData("ConnectionMatches")]
+    [InlineData("GameMatches")]
+    [InlineData("PlayerGuidMatches")]
+    [InlineData("IpMatches")]
+    public async Task SnapshotMismatchLogsFailedInvariantWithoutPlayerValuesAndStillThrows(string invariant)
+    {
+        var processed = false;
+        var fixture = new Fixture(new Feature("vpn-protection", _ =>
+        {
+            processed = true;
+            return null;
+        }));
+        var trigger = fixture.Execution.Trigger with
+        {
+            TriggerId = "player.ip-resolved",
+            PlayerGuid = "sensitive-player",
+            PlayerIpAddress = "8.8.8.8"
+        };
+        var facts = new RuleFactSnapshotDto
+        {
+            SnapshotId = Guid.NewGuid(),
+            GameServerId = trigger.GameServerId,
+            ConnectionId = trigger.ConnectionId,
+            GameType = trigger.GameType,
+            PlayerGuid = trigger.PlayerGuid,
+            PlayerIpAddress = trigger.PlayerIpAddress
+        };
+        facts = invariant switch
+        {
+            "SnapshotIdPresent" => facts with { SnapshotId = Guid.Empty },
+            "ServerMatches" => facts with { GameServerId = Guid.NewGuid() },
+            "ConnectionMatches" => facts with { ConnectionId = Guid.NewGuid() },
+            "GameMatches" => facts with { GameType = GameType.Unknown },
+            "PlayerGuidMatches" => facts with { PlayerGuid = "other-sensitive-player" },
+            "IpMatches" => facts with { PlayerIpAddress = "1.1.1.1" },
+            _ => throw new ArgumentOutOfRangeException(nameof(invariant))
+        };
+        fixture.Api.Setup(item => item.CreateFactSnapshot(It.IsAny<Guid>(),
+            It.IsAny<RuleFactSnapshotRequestDto>(), It.IsAny<CancellationToken>())).ReturnsAsync(Ok(facts));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.EvaluateAsync(trigger, default));
+
+        Assert.Equal("Rules fact snapshot does not match its connection observation.", error.Message);
+        var entry = Assert.Single(fixture.Logger.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Contains($"{invariant}=False", entry.Message);
+        Assert.Contains(trigger.ObservationId.ToString(), entry.Message);
+        Assert.Contains(facts.SnapshotId.ToString(), entry.Message);
+        Assert.DoesNotContain("sensitive-player", entry.Message);
+        Assert.DoesNotContain("8.8.8.8", entry.Message);
+        Assert.DoesNotContain("1.1.1.1", entry.Message);
+        Assert.False(processed);
+        fixture.Audit.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ProviderGuidTrimmingIsDiagnosedWithoutRelaxingIdentityValidation()
+    {
+        var fixture = new Fixture();
+        var trigger = fixture.Execution.Trigger with { PlayerGuid = " player " };
+        fixture.Api.Setup(item => item.CreateFactSnapshot(It.IsAny<Guid>(),
+            It.IsAny<RuleFactSnapshotRequestDto>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Ok(new RuleFactSnapshotDto
+            {
+                SnapshotId = Guid.NewGuid(),
+                GameServerId = trigger.GameServerId,
+                ConnectionId = trigger.ConnectionId,
+                GameType = trigger.GameType,
+                PlayerGuid = trigger.PlayerGuid.Trim()
+            }));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.EvaluateAsync(trigger, default));
+
+        var entry = Assert.Single(fixture.Logger.Entries);
+        Assert.Contains("PlayerGuidMatches=False", entry.Message);
+        Assert.Contains("PlayerGuidMatchesAfterTrim=True", entry.Message);
+    }
+
+    [Fact]
+    public async Task ConnectionWithoutIpAcceptsPreviouslyEnrichedSnapshotWithoutMismatchLog()
+    {
+        var fixture = new Fixture();
+        var trigger = fixture.Execution.Trigger;
+        fixture.Api.Setup(item => item.CreateFactSnapshot(It.IsAny<Guid>(),
+            It.IsAny<RuleFactSnapshotRequestDto>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Ok(new RuleFactSnapshotDto
+            {
+                SnapshotId = Guid.NewGuid(),
+                GameServerId = trigger.GameServerId,
+                ConnectionId = trigger.ConnectionId,
+                GameType = trigger.GameType,
+                PlayerGuid = trigger.PlayerGuid,
+                PlayerIpAddress = "8.8.8.8"
+            }));
+
+        await fixture.Service.EvaluateAsync(trigger, default);
+
+        Assert.Empty(fixture.Logger.Entries);
+    }
+
     [Fact]
     public async Task MirroredPluginQueueEventDoesNotClaimCommandsWithoutDeliveryTransport()
     {
