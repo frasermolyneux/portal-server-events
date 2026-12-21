@@ -70,6 +70,8 @@ label events in PR Controls and reserve `build-and-test` for real non-draft
 source validation in PR Verify. Preserve the run name used to verify the exact
 merge revision. Never rebuild for a production plan label, accept a skipped
 check as validation, or let label events cancel source validation or displace
-pending Terraform jobs. Do not cancel running state operations on a new push.
+pending Terraform jobs. Keep `queue: max` on every job sharing the Dev or
+Production concurrency group, including deployment and teardown. Do not
+cancel running state operations on a new push.
 
 CI-only main pushes are excluded by deployment push-path filters before workflow concurrency; they do not enqueue or displace cloud/backend deployments. Automatic deployment requires a change to the workload inputs already declared by the deployment filters; scheduled maintenance and explicit workflow dispatch retain their existing behavior. A deployment-workflow-only change requires explicit dispatch to exercise cloud operations.
