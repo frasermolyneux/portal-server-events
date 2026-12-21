@@ -1,7 +1,8 @@
 # Copilot Instructions
 
-This repository contains a versioned .NET 10 abstractions package for Service Bus
-events and an Azure Functions isolated-worker app that processes those events.
+This repository contains a versioned .NET 10 and .NET 11 abstractions package for
+Service Bus events and a .NET 11 Azure Functions isolated-worker app that processes
+those events.
 
 ## Work in this repository
 
