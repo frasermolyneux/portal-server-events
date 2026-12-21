@@ -17,7 +17,7 @@ jobs:
         with:
           test-reporting: "true"
           dotnet-project: "XtremeIdiots.Portal.Server.Events.Processor.App"
-          dotnet-version: 10.0.1xx
+          dotnet-version: 11.0.1xx
           src-folder: "src"
 
     outputs:
