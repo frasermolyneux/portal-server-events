@@ -74,4 +74,8 @@ running state operations. Keep `queue: max` on PR state jobs so they do not
 replace pending jobs when joining the shared Dev or Production group. Non-PR
 workflows retain their single-pending policy and can replace waiting PR jobs.
 
+Require same-attempt verification for a label-only production plan. Recheck
+the live PR, label, head and tested merge in the Production job before
+Terraform. Retry with **Re-run all jobs** in PR Controls.
+
 CI-only main pushes are excluded by deployment push-path filters before workflow concurrency; they do not enqueue or displace cloud/backend deployments. Automatic deployment requires a change to the workload inputs already declared by the deployment filters; scheduled maintenance and explicit workflow dispatch retain their existing behavior. A deployment-workflow-only change requires explicit dispatch to exercise cloud operations.

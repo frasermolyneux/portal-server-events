@@ -46,6 +46,12 @@ revision. Missing, stale, skipped, cancelled or failed validation cannot
 authorize a plan. After a timeout, remove and re-add `run-prd-plan` once
 validation succeeds. A plan does not replace required checks or review.
 
+Before Terraform starts, the Production job checks that the PR is still open,
+non-draft and labeled `run-prd-plan` on the same head and tested merge. Removing
+the label invalidates queued requests. To retry a label-requested plan, choose
+**Re-run all jobs** in PR Controls. A partial retry cannot reuse verification
+from an earlier attempt.
+
 PR state jobs join the existing Dev or Production queue without cancelling
 running or replacing pending work. A later non-PR build, deployment or teardown
 can still replace a waiting PR job under its own queue policy.
