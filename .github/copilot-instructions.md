@@ -24,6 +24,8 @@ those events.
 
 Use the exact SDK from `global.json`. Add focused tests for changed contracts or
 processing behavior and select the relevant validation commands in `AGENTS.md`.
+For workflow changes, follow [PR and deployment triggers](../AGENTS.md#pr-and-deployment-triggers)
+and check both source and label-only events without triggering an apply.
 
 ## Terraform toolchain
 

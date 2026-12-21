@@ -9,6 +9,7 @@
 [![Destroy Development](https://github.com/frasermolyneux/portal-server-events/actions/workflows/destroy-development.yml/badge.svg)](https://github.com/frasermolyneux/portal-server-events/actions/workflows/destroy-development.yml)
 [![Destroy Environment](https://github.com/frasermolyneux/portal-server-events/actions/workflows/destroy-environment.yml/badge.svg)](https://github.com/frasermolyneux/portal-server-events/actions/workflows/destroy-environment.yml)
 [![PR Verify](https://github.com/frasermolyneux/portal-server-events/actions/workflows/pr-verify.yml/badge.svg)](https://github.com/frasermolyneux/portal-server-events/actions/workflows/pr-verify.yml)
+[![PR Controls](https://github.com/frasermolyneux/portal-server-events/actions/workflows/pr-controls.yml/badge.svg)](https://github.com/frasermolyneux/portal-server-events/actions/workflows/pr-controls.yml)
 [![Release - Publish NuGet](https://github.com/frasermolyneux/portal-server-events/actions/workflows/release-publish-nuget.yml/badge.svg)](https://github.com/frasermolyneux/portal-server-events/actions/workflows/release-publish-nuget.yml)
 [![Release - Version and Tag](https://github.com/frasermolyneux/portal-server-events/actions/workflows/release-version-and-tag.yml/badge.svg)](https://github.com/frasermolyneux/portal-server-events/actions/workflows/release-version-and-tag.yml)
 
@@ -21,6 +22,46 @@
 ## Overview
 
 Portal Server Events provides the shared Service Bus event contracts and the Azure Functions processor used in the XtremeIdiots server-event pipeline. The abstractions package defines queue names and DTO contracts consumed by both publishers and consumers. The processor app subscribes to those queues for persistence, moderation, enrichment, and downstream event handling flows. Terraform and GitHub Actions manage the infrastructure lifecycle and automated deployments.
+
+## PR verification
+
+[PR Verify](.github/workflows/pr-verify.yml) runs the required `build-and-test`
+check and reports test results only for non-draft source events. Its run name
+records the PR number, event and tested merge SHA. [PR Controls](.github/workflows/pr-controls.yml)
+handles label additions in a separate check suite and calls the same jobs only
+for eligible requests. Branch pushes publish `Branch build and test` instead.
+
+| Event | Work |
+| --- | --- |
+| `opened`, `synchronize`, `reopened`, `ready_for_review` | Build and test. On success, plan Dev or, with `deploy-dev`, apply and deploy Dev instead. Also plan Production if `run-prd-plan` is present. |
+| Add `deploy-dev` | Build the deployment artifact in this run under a separate check name, then apply and deploy Dev. No Production plan. |
+| Add `run-prd-plan` | Verify the latest source validation, then plan Production only. No build, test report, Dev job or deployment, even with `deploy-dev` present. |
+| Other label additions, label removals or drafts | No work. |
+
+Dependabot PRs cannot apply or deploy Dev. For a plan-only request, the
+[verifier](https://github.com/frasermolyneux/actions/blob/27c65180a89e03e6b5a763e7857feb56de1faa83/docs/verify-pr-validation.md)
+reads Actions metadata only. It waits up to 15 minutes for `build-and-test`
+on the latest source attempt for the same-repository PR head and exact merge
+revision. Missing, stale, skipped, cancelled or failed validation cannot
+authorize a plan. After a timeout, remove and re-add `run-prd-plan` once
+validation succeeds. A plan does not replace required checks or review.
+
+Before Terraform starts, the Production job checks that the PR is still open,
+non-draft and labeled `run-prd-plan` on the same head and tested merge. Removing
+the label invalidates queued requests. To retry a label-requested plan, choose
+**Re-run all jobs** in PR Controls. A partial retry cannot reuse verification
+from an earlier attempt.
+
+PR state jobs join the existing Dev or Production queue without cancelling
+running or replacing pending work. A later non-PR build, deployment or teardown
+can still replace a waiting PR job under its own queue policy.
+
+Dev is ephemeral: **Destroy Development** is scheduled daily at 23:00 UTC.
+After a successful teardown, absent resources and a full creation plan can be
+expected. Check the latest teardown and deployment runs before treating this
+as drift. A Dev plan does not restore resources; **Deploy Dev** is manual.
+Scheduled **Deploy Prd** skips Dev. CI and documentation changes alone on
+`main` trigger neither workload deployment nor NuGet release.
 
 ## Playtime event metadata
 

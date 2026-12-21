@@ -1,5 +1,7 @@
 # portal-server-events
 
+Follow the shared [delivery workflow](https://github.com/frasermolyneux/.github/blob/main/docs/delivery-workflow.md).
+
 ## Purpose
 
 This repository owns the public Service Bus event contracts and the .NET 11 Azure
@@ -61,5 +63,19 @@ terraform -chdir=terraform fmt -check -recursive
 terraform -chdir=terraform validate
 ```
 
+## PR and deployment triggers
+
+Preserve the [PR verification event matrix](README.md#pr-verification). Keep
+label events in PR Controls and reserve `build-and-test` for real non-draft
+source validation in PR Verify. Preserve the run name used to verify the exact
+merge revision. Never rebuild for a production plan label, accept a skipped
+check as validation, or let labels cancel source validation. Do not cancel
+running state operations. Keep `queue: max` on PR state jobs so they do not
+replace pending jobs when joining the shared Dev or Production group. Non-PR
+workflows retain their single-pending policy and can replace waiting PR jobs.
+
+Require same-attempt verification for a label-only production plan. Recheck
+the live PR, label, head and tested merge in the Production job before
+Terraform. Retry with **Re-run all jobs** in PR Controls.
 
 CI-only main pushes are excluded by deployment push-path filters before workflow concurrency; they do not enqueue or displace cloud/backend deployments. Automatic deployment requires a change to the workload inputs already declared by the deployment filters; scheduled maintenance and explicit workflow dispatch retain their existing behavior. A deployment-workflow-only change requires explicit dispatch to exercise cloud operations.
