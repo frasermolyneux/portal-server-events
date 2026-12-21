@@ -46,6 +46,10 @@ revision. Missing, stale, skipped, cancelled or failed validation cannot
 authorize a plan. After a timeout, remove and re-add `run-prd-plan` once
 validation succeeds. A plan does not replace required checks or review.
 
+PR state jobs join the existing Dev or Production queue without cancelling
+running or replacing pending work. A later non-PR build, deployment or teardown
+can still replace a waiting PR job under its own queue policy.
+
 Dev is ephemeral: **Destroy Development** is scheduled daily at 23:00 UTC.
 After a successful teardown, absent resources and a full creation plan can be
 expected. Check the latest teardown and deployment runs before treating this

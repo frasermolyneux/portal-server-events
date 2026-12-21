@@ -32,7 +32,6 @@ jobs:
     runs-on: ubuntu-latest
     concurrency:
       group: ${{ github.repository }}-dev
-      queue: max
     steps:
       - uses: frasermolyneux/actions/terraform-plan-and-apply@977ddbedf7f5c6e2fae98ff1d6ec6a9c7669d778 # v6.0.0
         with:
@@ -69,7 +68,6 @@ jobs:
     runs-on: ubuntu-latest
     concurrency:
       group: ${{ github.repository }}-dev
-      queue: max
     steps:
       - uses: frasermolyneux/actions/deploy-function-app@977ddbedf7f5c6e2fae98ff1d6ec6a9c7669d778 # v6.0.0
         with:
