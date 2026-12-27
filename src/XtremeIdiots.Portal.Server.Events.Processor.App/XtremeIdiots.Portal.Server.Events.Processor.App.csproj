@@ -30,14 +30,14 @@
     <PackageReference Include="Microsoft.FeatureManagement" Version="4.*" />
     <PackageReference Include="MX.Api.Client" Version="3.0.2" />
     <PackageReference Include="MX.Observability.ApplicationInsights.WorkerService" Version="2.0.1" />
-    <PackageReference Include="MX.GeoLocation.Api.Client.V1" Version="2.0.4" />
+    <PackageReference Include="MX.GeoLocation.Api.Client.V1" Version="2.0.7" />
     <PackageReference Include="MX.InvisionCommunity.Api.Client" Version="2.0.2" />
-    <PackageReference Include="XtremeIdiots.Portal.Settings.Contracts.V1" Version="6.0.2" />
-    <PackageReference Include="XtremeIdiots.Portal.RulesEngine.V1" Version="6.0.2" />
-    <PackageReference Include="XtremeIdiots.Portal.Integrations.Servers.Abstractions.V1" Version="4.1.113" />
-    <PackageReference Include="XtremeIdiots.Portal.Integrations.Servers.Api.Client.V1" Version="4.1.113" />
-    <PackageReference Include="XtremeIdiots.Portal.Repository.Abstractions.V1" Version="6.0.2" />
-    <PackageReference Include="XtremeIdiots.Portal.Repository.Api.Client.V1" Version="6.0.2" />
+    <PackageReference Include="XtremeIdiots.Portal.Settings.Contracts.V1" Version="6.0.4" />
+    <PackageReference Include="XtremeIdiots.Portal.RulesEngine.V1" Version="6.0.4" />
+    <PackageReference Include="XtremeIdiots.Portal.Integrations.Servers.Abstractions.V1" Version="4.1.116" />
+    <PackageReference Include="XtremeIdiots.Portal.Integrations.Servers.Api.Client.V1" Version="4.1.116" />
+    <PackageReference Include="XtremeIdiots.Portal.Repository.Abstractions.V1" Version="6.0.4" />
+    <PackageReference Include="XtremeIdiots.Portal.Repository.Api.Client.V1" Version="6.0.4" />
   </ItemGroup>
 
   <ItemGroup>
