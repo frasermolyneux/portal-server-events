@@ -88,6 +88,26 @@ public sealed class RuleTextContextHydratorTests
     }
 
     [Fact]
+    public async Task ServerMetadataLookupAcceptsTeamSpeakGameType()
+    {
+        var serverId = Guid.NewGuid();
+        var server = JsonConvert.DeserializeObject<GameServerDto>(
+            $$"""{"gameServerId":"{{serverId}}","title":"Voice","gameType":"TeamSpeak3"}""")!;
+        var repository = new Mock<IRepositoryApiClient>();
+        repository.Setup(item => item.GameServers.V1.GetGameServer(serverId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ApiResult<GameServerDto>(HttpStatusCode.OK, new ApiResponse<GameServerDto>(server)));
+        var invocation = new RuleInvocation(new() { GameServerId = serverId }, new(), null);
+        var hydrator = new RuleTextContextHydrator(repository.Object, Mock.Of<IServersApiClient>(),
+            NullLogger<RuleTextContextHydrator>.Instance);
+
+        var values = await hydrator.HydrateAsync(invocation,
+            new HashSet<RuleTextTokenSource> { RuleTextTokenSource.ServerMetadata }, default);
+
+        Assert.Equal(GameType.TeamSpeak3, server.GameType);
+        Assert.Equal("TeamSpeak3", values.Server!.GameType);
+    }
+
+    [Fact]
     public async Task MissingIntelligenceDoesNotInventProviderFactsOrStartUnrelatedLookups()
     {
         var repository = new Mock<IRepositoryApiClient>(MockBehavior.Strict);
