@@ -373,10 +373,12 @@ public class RconResponseServiceTests
         _coD4xRconApi.Verify(x => x.Say(It.IsAny<Guid>(), It.IsAny<CoD4xMessageRequestDto>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task TrySayAsync_WithUnsupportedGameType_ReturnsFalseWithoutRconCalls()
+    [Theory]
+    [InlineData("Rust")]
+    [InlineData("TeamSpeak3")]
+    public async Task TrySayAsync_WithUnsupportedGameType_ReturnsFalseWithoutRconCalls(string gameType)
     {
-        var result = await _sut.TrySayAsync(TestServerId, "Rust", "Hello", DateTime.UtcNow);
+        var result = await _sut.TrySayAsync(TestServerId, gameType, "Hello", DateTime.UtcNow);
 
         Assert.False(result);
         _cod4RconApi.Verify(x => x.Say(It.IsAny<Guid>(), It.IsAny<SayRequest>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -587,10 +589,12 @@ public class RconResponseServiceTests
         _coD4xRconApi.Verify(x => x.Tell(It.IsAny<Guid>(), It.IsAny<CoD4xTargetMessageRequestDto>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task TryTellAsync_WithUnsupportedGameType_ReturnsFalseWithoutRconCalls()
+    [Theory]
+    [InlineData("Rust")]
+    [InlineData("TeamSpeak3")]
+    public async Task TryTellAsync_WithUnsupportedGameType_ReturnsFalseWithoutRconCalls(string gameType)
     {
-        var result = await _sut.TryTellAsync(TestServerId, "Rust", "guid-1", "Hello", "PlayerOne", DateTime.UtcNow);
+        var result = await _sut.TryTellAsync(TestServerId, gameType, "guid-1", "Hello", "PlayerOne", DateTime.UtcNow);
 
         Assert.False(result);
         _cod2RconApi.Verify(x => x.Status(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -779,10 +783,12 @@ public class RconResponseServiceTests
         _coD4xRconApi.Verify(x => x.Tell(It.IsAny<Guid>(), It.IsAny<CoD4xTargetMessageRequestDto>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task TryTellAsync_WithSlot_WithUnsupportedGameType_ReturnsFalseWithoutRconCalls()
+    [Theory]
+    [InlineData("Rust")]
+    [InlineData("TeamSpeak3")]
+    public async Task TryTellAsync_WithSlot_WithUnsupportedGameType_ReturnsFalseWithoutRconCalls(string gameType)
     {
-        var result = await _sut.TryTellAsync(TestServerId, "Rust", "guid-1", 5, "Hello", "PlayerOne", DateTime.UtcNow);
+        var result = await _sut.TryTellAsync(TestServerId, gameType, "guid-1", 5, "Hello", "PlayerOne", DateTime.UtcNow);
 
         Assert.False(result);
         _cod2RconApi.Verify(x => x.Status(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
